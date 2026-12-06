@@ -3,12 +3,15 @@ from flask import Flask, render_template_string, request, session, redirect, url
 import requests
 import datetime
 
+from software_check import software
+
 app = Flask(__name__)
+app.register_blueprint(software)
 
 # --- SECURITY & SESSION CONFIGURATION ---
-app.secret_key = os.environ.get("SECRET_KEY", "vulnexa_dev_key")
+app.secret_key = os.environ["SECRET_KEY"]
 
-VULNEXA_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin123") 
+VULNEXA_PASSWORD = os.environ["VULNEXA_PASSWORD"]
 
 # --- 1. THE LOGIN SCREEN ---
 LOGIN_TEMPLATE = """
@@ -87,6 +90,8 @@ HTML_TEMPLATE = """
         <h1>🛡️ VULNEXA Scanner</h1>
         <p>Welcome, Admin. Enter an authorized target URL.</p>
         
+        <p><a href="{{ url_for('software.check') }}" style="color: #bde2ff;">Check application or software</a></p>
+
         <!-- Form with IDs for JavaScript -->
         <form method="POST" id="scanForm">
             <input type="text" name="url" placeholder="https://example.com" required>
@@ -228,4 +233,4 @@ def logout():
     return redirect(url_for('login'))
 
 if __name__ == '__main__':
-    app.run(debug=True)
+    app.run()
