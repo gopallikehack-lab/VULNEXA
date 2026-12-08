@@ -133,6 +133,41 @@ HTML_TEMPLATE = """
         .present { color: #86efac; }
         .missing { color: #fcd68a; }
         .error { color: #ffb5bb; }
+        button {
+    transition: background-color 180ms ease, box-shadow 180ms ease;
+}
+
+button:hover {
+    background-color: #a7f3c4;
+    box-shadow: 0 0 14px rgba(134, 239, 172, 0.30);
+}
+
+.result-box {
+    animation: report-appear 260ms ease-out;
+}
+
+@keyframes report-appear {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+tbody tr > * {
+    transition: background-color 180ms ease;
+}
+
+tbody tr:hover > * {
+    background-color: #303049;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    button, tbody tr > * {
+        transition: none;
+    }
+
+    .result-box {
+        animation: none;
+    }
+}
     </style>
 </head>
 
