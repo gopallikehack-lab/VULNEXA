@@ -2,10 +2,12 @@ from flask import Flask, render_template_string, request
 import requests
 
 from software_check import software
+from zap_report import zap
 
 
 app = Flask(__name__)
 app.register_blueprint(software)
+app.register_blueprint(zap)
 
 SECURITY_HEADERS = (
     (
@@ -179,6 +181,7 @@ tbody tr:hover > * {
                 Check application or software
             </a>
         </p>
+        <p><a href="{{ url_for('zap.import_report') }}">Import ZAP Report</a></p>
         <p>Enter a website URL you’re authorized to check.</p>
 
         <form method="post">
