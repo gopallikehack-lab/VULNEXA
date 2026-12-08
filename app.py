@@ -3,79 +3,240 @@ import requests
 
 from software_check import software
 
+
 app = Flask(__name__)
 app.register_blueprint(software)
 
-# --- HTML TEMPLATE (Frontend UI) ---
-# This makes the website look nice and modern without needing separate HTML files
+SECURITY_HEADERS = (
+    (
+        "Content-Security-Policy",
+        "Controls which scripts and other resources the browser can load.",
+        "Review which resources your site needs, then test a policy before enforcing it.",
+    ),
+    (
+        "X-Frame-Options",
+        "Controls whether another page can display this page in a frame.",
+        "Check whether your Content Security Policy already uses frame-ancestors.",
+    ),
+    (
+        "Strict-Transport-Security",
+        "Tells browsers to use HTTPS on future visits.",
+        "Consider enabling HSTS once HTTPS works reliably.",
+    ),
+)
+
 HTML_TEMPLATE = """
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="en">
 <head>
-    <title>VULNEXA - Web Interface</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>VULNEXA Scanner</title>
+
     <style>
-        body { font-family: 'Segoe UI', sans-serif; background-color: #1e1e2f; color: white; text-align: center; padding-top: 50px; }
-        .container { background-color: #2b2b40; padding: 40px; border-radius: 10px; box-shadow: 0 4px 15px rgba(0,0,0,0.5); display: inline-block; width: 500px; }
-        input[type="text"] { width: 80%; padding: 10px; border-radius: 5px; border: none; margin-bottom: 20px; }
-        button { background-color: #4CAF50; color: white; padding: 10px 20px; border: none; border-radius: 5px; cursor: pointer; font-size: 16px; }
-        button:hover { background-color: #45a049; }
-        .result-box { margin-top: 30px; text-align: left; background: #1e1e2f; padding: 20px; border-radius: 5px; border-left: 5px solid #ff4d4d; }
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 48px 16px;
+            background: #1e1e2f;
+            color: #fff;
+            font: 16px/1.5 system-ui, sans-serif;
+            text-align: center;
+        }
+
+        .container {
+            max-width: 820px;
+            margin: auto;
+            padding: clamp(18px, 4vw, 32px);
+            background: #2b2b40;
+            border-radius: 12px;
+        }
+
+        h1 {
+            margin-top: 0;
+        }
+
+        a {
+            color: #bde2ff;
+        }
+
+        input, button {
+            padding: 10px 14px;
+            border: 1px solid transparent;
+            border-radius: 7px;
+            font: inherit;
+        }
+
+        input {
+            width: min(100%, 420px);
+            margin-bottom: 10px;
+        }
+
+        button {
+            background: #86efac;
+            color: #10271a;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        :focus-visible {
+            outline: 2px solid #93c5fd;
+            outline-offset: 3px;
+        }
+
+        .result-box {
+            margin-top: 24px;
+            padding: clamp(14px, 3vw, 20px);
+            background: #1e1e2f;
+            border-radius: 8px;
+            text-align: left;
+        }
+
+        .result-box h2 {
+            margin-top: 0;
+        }
+
+        .target {
+            overflow-wrap: anywhere;
+        }
+
+        .table-wrapper {
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            min-width: 600px;
+            border-collapse: collapse;
+        }
+
+        caption {
+            padding-bottom: 8px;
+            color: #d3daed;
+            text-align: left;
+        }
+
+        th, td {
+            padding: 12px;
+            border-bottom: 1px solid #45455b;
+            text-align: left;
+            vertical-align: top;
+        }
+
+        thead th {
+            background: #35354e;
+        }
+
+        .present { color: #86efac; }
+        .missing { color: #fcd68a; }
+        .error { color: #ffb5bb; }
     </style>
 </head>
+
 <body>
-    <div class="container">
-        <h1>🛡️ VULNEXA Scanner</h1><p><a style="color: #bde2ff" href="{{ url_for('software.check') }}">Check application or software</a></p>
-        <p>Enter an authorized target URL to scan for vulnerabilities</p>
-        
-        <form method="POST">
-            <input type="text" name="url" placeholder="http://neverssl.com" required>
+    <main class="container">
+        <h1>🛡️ VULNEXA Scanner</h1>
+        <p>
+            <a href="{{ url_for('software.check') }}">
+                Check application or software
+            </a>
+        </p>
+        <p>Enter a website URL you’re authorized to check.</p>
+
+        <form method="post">
+            <input type="url" name="url" aria-label="Website URL"
+                   placeholder="https://example.com" value="{{ target }}" required>
             <button type="submit">Start Scan</button>
         </form>
 
-        {% if result %}
-            <div class="result-box">
-                <h3>Scan Results for: {{ target }}</h3>
-                <p style="color: #ff4d4d; font-weight: bold;">🔴 {{ result }}</p>
+        {% if error %}
+        <p class="result-box error" role="alert">{{ error }}</p>
+        {% elif rows %}
+        <section class="result-box" aria-labelledby="scan-heading">
+            <h2 id="scan-heading">Website Scan Report</h2>
+            <p class="target"><strong>Website:</strong> {{ target }}</p>
+
+            <div class="table-wrapper">
+                <table>
+                    <caption>HTTP security headers</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Header</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">What it does</th>
+                            <th scope="col">Recommendation</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in rows %}
+                        <tr>
+                            <th scope="row">{{ row.name }}</th>
+                            <td>
+                                {% if row.present %}
+                                <strong class="present">Present</strong>
+                                {% else %}
+                                <strong class="missing">Missing</strong>
+                                {% endif %}
+                            </td>
+                            <td>{{ row.description }}</td>
+                            <td>
+                                {% if row.present %}
+                                Review whether the header value suits your site.
+                                {% else %}
+                                {{ row.recommendation }}
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
             </div>
+
+            <p>This report checks header presence. Header values require separate review.</p>
+        </section>
         {% endif %}
-    </div>
+    </main>
 </body>
 </html>
 """
 
-@app.route('/', methods=['GET', 'POST'])
+
+@app.route("/", methods=["GET", "POST"])
 def home():
-    result = None
-    target = None
-    
-    if request.method == 'POST':
-        target = request.form['url']
-        try:
-            # Live scanning logic
-            response = requests.get(target, timeout=10)
-            headers = response.headers
-            
-            missing = []
-            required_headers = {
-                'X-Frame-Options': 'Prevents Clickjacking',
-                'X-XSS-Protection': 'Enables browser XSS filtering',
-                'Strict-Transport-Security': 'Forces HTTPS connections'
-            }
-            
-            for header, description in required_headers.items():
-                if header not in headers:
-                    missing.append(f"{header} ({description})")
-                    
-            if missing:
-                result = "Vulnerability Found: Missing Security Headers (Severity: Medium)<br><br>"
-                result += "<br>".join([f" - Missing: {m}" for m in missing])
-            else:
-                result = "🟢 No missing basic security headers found."
-                
-        except Exception as e:
-            result = f"Error connecting to target: {e}"
+    target = ""
+    rows = []
+    error = None
 
-    return render_template_string(HTML_TEMPLATE, result=result, target=target)
+    if request.method == "POST":
+        target = request.form.get("url", "").strip()
 
-if __name__ == '__main__':
-    app.run(debug=True)
+        if not target.lower().startswith(("http://", "https://")):
+            error = "Enter a full website URL starting with https:// or http://."
+        else:
+            try:
+                with requests.get(target, timeout=10, stream=True) as response:
+                    rows = [
+                        {
+                            "name": name,
+                            "present": name in response.headers,
+                            "description": description,
+                            "recommendation": recommendation,
+                        }
+                        for name, description, recommendation in SECURITY_HEADERS
+                    ]
+            except requests.RequestException:
+                error = "VULNEXA could not connect to that website. Check the URL and try again."
+
+    return render_template_string(
+        HTML_TEMPLATE,
+        target=target,
+        rows=rows,
+        error=error,
+    )
+
+
+if __name__ == "__main__":
+    app.run()
