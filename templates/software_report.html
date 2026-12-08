@@ -1,27 +1,50 @@
 <article class="report">
     <h1>VULNEXA Software Scan Report</h1>
-    <p><strong>Application:</strong> {{ report.application }}<br>
-    <strong>Checked:</strong> {{ report.checked_at }}<br>
-    <strong>Ecosystem:</strong> {{ report.ecosystem }}<br>
-    <strong>Package versions checked:</strong> {{ report.count }}<br>
-    <strong>Advisory matches:</strong> {{ report.findings|length }}</p>
 
-    <h2>Vulnerability Details</h2>
-    {% if report.findings %}
-    <table>
-        <thead><tr><th>Advisory</th><th>Package</th><th>Version</th><th>Remediation</th></tr></thead>
-        <tbody>
-        {% for name, version, advisory in report.findings %}
-        <tr>
-            <td><a href="https://osv.dev/vulnerability/{{ advisory|urlencode }}">{{ advisory }}</a></td>
-            <td>{{ name }}</td><td>{{ version }}</td>
-            <td>Review the advisory for fixed versions. Update the dependency and recheck your inventory.</td>
-        </tr>
+    <p>
+        <strong>Application:</strong> {{ report.application }}<br>
+        <strong>Checked:</strong> {{ report.checked_at }}<br>
+        <strong>Ecosystem:</strong> {{ report.ecosystem }}<br>
+        <strong>Package versions checked:</strong> {{ report.count }}<br>
+        <strong>Advisory matches:</strong> {{ report.match_count }}
+    </p>
+
+    <h2>Results by package</h2>
+
+    {% for package in report.groups %}
+    <details{% if package.advisories %} open{% endif %}>
+        <summary>
+            <strong>{{ package.name }} {{ package.version }}</strong>
+            · {{ package.advisories|length }}
+            {{ "advisory match" if package.advisories|length == 1 else "advisory matches" }}
+        </summary>
+
+        {% for advisory in package.advisories %}
+        <p>
+            <a href="https://osv.dev/vulnerability/{{ advisory.id|urlencode }}">
+                {{ advisory.id }}
+            </a><br>
+            {{ advisory.summary }}<br>
+
+            {% if advisory.severity %}
+            <strong>Severity:</strong> {{ advisory.severity|title }}<br>
+            {% endif %}
+
+            {% if advisory.fixes %}
+            <strong>Fix versions listed:</strong> {{ advisory.fixes|join(", ") }}<br>
+            Check the advisory for the fix that applies to your release.
+            {% else %}
+            See the advisory for fix information.
+            {% endif %}
+        </p>
+        {% else %}
+        <p>OSV returned no matching advisories for this version.</p>
         {% endfor %}
-        </tbody>
-    </table>
-    {% else %}
-    <p>OSV returned no known advisories for the supplied package versions.</p>
-    {% endif %}
-    <p>This report covers the versions supplied and the advisories available in OSV at the time of the check. Include transitive dependencies for broader coverage.</p>
+    </details>
+    {% endfor %}
+
+    <p>
+        This report covers the package versions you entered and the advisories
+        available at the time of the check.
+    </p>
 </article>
