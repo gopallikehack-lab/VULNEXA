@@ -1,0 +1,27 @@
+<article class="report">
+    <h1>VULNEXA Software Scan Report</h1>
+    <p><strong>Application:</strong> {{ report.application }}<br>
+    <strong>Checked:</strong> {{ report.checked_at }}<br>
+    <strong>Ecosystem:</strong> {{ report.ecosystem }}<br>
+    <strong>Package versions checked:</strong> {{ report.count }}<br>
+    <strong>Advisory matches:</strong> {{ report.findings|length }}</p>
+
+    <h2>Vulnerability Details</h2>
+    {% if report.findings %}
+    <table>
+        <thead><tr><th>Advisory</th><th>Package</th><th>Version</th><th>Remediation</th></tr></thead>
+        <tbody>
+        {% for name, version, advisory in report.findings %}
+        <tr>
+            <td><a href="https://osv.dev/vulnerability/{{ advisory|urlencode }}">{{ advisory }}</a></td>
+            <td>{{ name }}</td><td>{{ version }}</td>
+            <td>Review the advisory for fixed versions. Update the dependency and recheck your inventory.</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p>OSV returned no known advisories for the supplied package versions.</p>
+    {% endif %}
+    <p>This report covers the versions supplied and the advisories available in OSV at the time of the check. Include transitive dependencies for broader coverage.</p>
+</article>
