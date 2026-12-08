@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VULNEXA Software Check</title>
+<style id="report-style">
+    .report { background: #fff; color: #263442; padding: 24px; border-radius: 8px; }
+    .report h1 { border-bottom: 3px solid #2c3e50; padding-bottom: 10px; }
+    .report p { line-height: 1.6; }
+    .report table { width: 100%; border-collapse: collapse; text-align: left; }
+    .report th, .report td { border: 1px solid #ddd; padding: 10px; overflow-wrap: anywhere; }
+    .report th { background: #2c3e50; color: white; }
+    .report a { color: #244e8a; }
+</style>
+<style>
+    body { background: #1e1e2f; color: white; font: 16px system-ui, sans-serif; margin: 0; }
+    main { max-width: 800px; margin: auto; padding: 24px; }
+    form { background: #2b2b40; border-radius: 8px; padding: 24px; }
+    label { display: block; margin-top: 16px; margin-bottom: 6px; }
+    input, select, textarea { box-sizing: border-box; width: 100%; padding: 8px; font: inherit; }
+    button { background: #a6edb4; color: #17321f; padding: 10px 18px; border: 0; border-radius: 5px; margin: 16px 0; font: inherit; cursor: pointer; }
+    nav a { color: #bde2ff; }
+    [role="alert"] { color: #ffb5bb; }
+</style>
+</head>
+<body>
+<main>
+<nav><a href="{{ url_for('home') }}">Website scan</a></nav>
+<h1>Software Check</h1>
+<form method="post">
+    <label for="application">Application name (optional)</label>
+    <input id="application" name="application" value="{{ application }}" maxlength="100">
+    <label for="ecosystem">Package ecosystem</label>
+    <select id="ecosystem" name="ecosystem">
+        {% for option in ecosystems %}
+        <option {% if ecosystem == option %}selected{% endif %}>{{ option }}</option>
+        {% endfor %}
+    </select>
+    <label for="inventory">Installed package versions</label>
+    <textarea id="inventory" name="inventory" rows="7" maxlength="16000" placeholder="package==1.2.3" aria-describedby="inventory-help" required>{{ inventory }}</textarea>
+    <p id="inventory-help">Enter one package per line, using <code>package==version</code>. Package names and versions are sent to OSV to check for known advisories.</p>
+    <button type="submit">Check dependencies</button>
+</form>
+
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if report %}
+<button type="button" id="download">Download HTML report</button>
+<div id="report">{% include "software_report.html" %}</div>
+<script>
+    document.getElementById("download").addEventListener("click", () => {
+        const css = document.getElementById("report-style").textContent;
+        const report = document.getElementById("report").innerHTML;
+        const html = '<!doctype html><html lang="en"><meta charset="utf-8"><title>VULNEXA Software Scan Report</title><style>' + css + '</style>' + report + '</html>';
+        const url = URL.createObjectURL(new Blob([html], {type: "text/html;charset=utf-8"}));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "vulnexa_software_report.html";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+</script>
+{% endif %}
+</main>
+</body>
+</html>
