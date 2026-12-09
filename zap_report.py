@@ -54,6 +54,41 @@ TEMPLATE = """
         }
         thead { background: #373751; }
         .error { color: #ffb5bb; }
+        .table-wrapper {
+    width: 100%;
+    overflow-x: auto;
+}
+
+.table-wrapper table {
+    width: 100%;
+    min-width: 680px;
+    table-layout: fixed;
+    border-collapse: collapse;
+}
+
+.table-wrapper th,
+.table-wrapper td {
+    padding: 12px;
+    text-align: left;
+    vertical-align: top;
+    line-height: 1.5;
+    word-break: normal;
+    overflow-wrap: break-word;
+}
+
+.table-wrapper thead th:nth-child(1) { width: 22%; }
+.table-wrapper thead th:nth-child(2) { width: 30%; }
+.table-wrapper thead th:nth-child(3) { width: 18%; }
+.table-wrapper thead th:nth-child(4) { width: 30%; }
+
+.table-wrapper summary {
+    color: #bde2ff;
+    cursor: pointer;
+}
+
+.table-wrapper details p {
+    margin: 10px 0 0;
+}
     </style>
 </head>
 <body>
@@ -91,7 +126,17 @@ TEMPLATE = """
                         <td>{{ row.site }}</td>
                         <th scope="row">{{ row.finding }}</th>
                         <td>{{ row.risk }}</td>
-                        <td>{{ row.solution|striptags }}</td>
+                        <td>
+                            <details>
+                              <summary>View recommendation</summary>
+                              {% for paragraph in row.solution.split('</p>') %}
+                                    {% set text = paragraph|replace('<br>', ' ')|replace('<br/>', ' ')|replace('<br />', ' ')|striptags|trim %}
+                                    {% if text %}
+                                       <p>{{ text }}</p>
+                                    {% endif %}
+                                {% endfor %}
+                            </details>
+                        </td>
                     </tr>
                     {% endfor %}
                 </tbody>
