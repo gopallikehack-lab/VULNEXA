@@ -1,3 +1,4 @@
 flask
 requests
 gunicorn
+defusedxml>=0.7,<1
