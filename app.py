@@ -1,3 +1,9 @@
+from datetime import datetime, timezone
+import ipaddress
+import socket
+import ssl
+from urllib.parse import urljoin, urlparse
+
 from flask import Flask, render_template_string, request
 import requests
 
@@ -9,23 +15,71 @@ app = Flask(__name__)
 app.register_blueprint(software)
 app.register_blueprint(zap)
 
+REQUEST_TIMEOUT = 8
+USER_AGENT = "VULNEXA-Scanner/2.0 (Authorized Security Assessment)"
+
+BLOCKED_NETWORKS = (
+    ipaddress.ip_network("169.254.0.0/16"),
+    ipaddress.ip_network("0.0.0.0/8"),
+)
+
 SECURITY_HEADERS = (
     (
         "Content-Security-Policy",
+        "Medium",
         "Controls which scripts and other resources the browser can load.",
-        "Review which resources your site needs, then test a policy before enforcing it.",
+        "Review which resources your site needs, then test a strict CSP before enforcing it.",
     ),
     (
         "X-Frame-Options",
+        "Low",
         "Controls whether another page can display this page in a frame.",
-        "Check whether your Content Security Policy already uses frame-ancestors.",
+        "Set DENY or SAMEORIGIN, or configure CSP frame-ancestors.",
     ),
     (
         "Strict-Transport-Security",
+        "Medium",
         "Tells browsers to use HTTPS on future visits.",
-        "Consider enabling HSTS once HTTPS works reliably.",
+        "Enable HSTS (e.g. max-age=31536000; includeSubDomains) once HTTPS works reliably.",
+    ),
+    (
+        "X-Content-Type-Options",
+        "Low",
+        "Prevents browsers from MIME-sniffing a response away from the declared content type.",
+        "Set X-Content-Type-Options: nosniff.",
+    ),
+    (
+        "Referrer-Policy",
+        "Low",
+        "Controls how much referrer information is included with requests.",
+        "Set Referrer-Policy: strict-origin-when-cross-origin or stricter.",
+    ),
+    (
+        "Permissions-Policy",
+        "Info",
+        "Restricts powerful browser features such as camera, microphone, and geolocation.",
+        "Add a Permissions-Policy header disabling unused browser APIs.",
     ),
 )
+
+COMMON_PATHS = (
+    ("/.env", "Critical", "Environment file exposed", "Block access to dotfiles and rotate any exposed secrets."),
+    ("/.git/HEAD", "High", "Git metadata exposed", "Deny public access to /.git/ immediately."),
+    ("/robots.txt", "Info", "robots.txt accessible", "Confirm disallowed entries do not reveal sensitive paths."),
+    ("/.well-known/security.txt", "Pass", "security.txt present", "Great! Security researchers have a clear contact channel."),
+    ("/sitemap.xml", "Info", "sitemap.xml accessible", "Ensure internal or admin URLs are excluded."),
+    ("/phpinfo.php", "High", "phpinfo.php exposed", "Remove diagnostic scripts from production."),
+    ("/server-status", "Medium", "Server status endpoint exposed", "Restrict /server-status to internal networks."),
+)
+
+SEVERITY_PENALTY = {
+    "Critical": 25,
+    "High": 15,
+    "Medium": 8,
+    "Low": 3,
+    "Info": 0,
+    "Pass": 0,
+}
 
 HTML_TEMPLATE = """
 <!doctype html>
@@ -34,244 +88,610 @@ HTML_TEMPLATE = """
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>VULNEXA Scanner</title>
-
     <style>
-        * {
-            box-sizing: border-box;
-        }
-
+        * { box-sizing: border-box; }
         body {
             margin: 0;
-            padding: 48px 16px;
             background: #1e1e2f;
-            color: #fff;
-            font: 16px/1.5 system-ui, sans-serif;
-            text-align: center;
+            color: #eef0f6;
+            font: 16px/1.5 system-ui, -apple-system, sans-serif;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
         }
-
-        .container {
-            max-width: 820px;
+        a { color: #bde2ff; text-decoration: none; }
+        a:hover { text-decoration: underline; }
+        code {
+            background: rgba(0, 0, 0, 0.25);
+            padding: 2px 6px;
+            border-radius: 5px;
+            font-size: 0.9em;
+        }
+        .site-header {
+            background: #232336;
+            border-bottom: 1px solid #3d3d5c;
+        }
+        .header-inner {
+            max-width: 960px;
             margin: auto;
-            padding: clamp(18px, 4vw, 32px);
+            padding: 12px 16px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        .brand { font-weight: 700; font-size: 1.1rem; color: #fff; }
+        .main-nav { display: flex; gap: 6px; flex-wrap: wrap; }
+        .main-nav a {
+            padding: 6px 12px;
+            border-radius: 7px;
+            color: #b7bfd9;
+            font-size: 0.92rem;
+            font-weight: 500;
+        }
+        .main-nav a:hover { background: rgba(255,255,255,0.06); color: #fff; text-decoration: none; }
+        .main-nav a.active { background: rgba(189,226,255,0.14); color: #bde2ff; }
+        main.container {
+            width: 100%;
+            max-width: 960px;
+            margin: 28px auto;
+            padding: 0 16px;
+            flex: 1;
+        }
+        .card {
             background: #2b2b40;
+            border: 1px solid #3d3d5c;
             border-radius: 12px;
+            padding: clamp(18px, 4vw, 28px);
+            margin-bottom: 20px;
         }
-
-        h1 {
-            margin-top: 0;
-        }
-
-        a {
-            color: #bde2ff;
-        }
-
-        input, button {
-            padding: 10px 14px;
-            border: 1px solid transparent;
+        h1, h2 { margin-top: 0; }
+        .subtitle { color: #b7bfd9; margin-top: -6px; }
+        .form-row { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+        .field { display: flex; flex-direction: column; gap: 5px; }
+        .field.grow { flex: 1 1 320px; }
+        .field.profile { flex: 0 1 280px; }
+        label { font-weight: 600; font-size: 0.92rem; }
+        input[type="url"], input[type="search"], select {
+            width: 100%;
+            padding: 10px 12px;
+            background: #232336;
+            color: #fff;
+            border: 1px solid #454566;
             border-radius: 7px;
             font: inherit;
         }
-
-        input {
-            width: min(100%, 420px);
-            margin-bottom: 10px;
-        }
-
-        button {
-            background: #86efac;
-            color: #10271a;
-            font-weight: 700;
+        .checks-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+        .check-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: #232336;
+            border: 1px solid #454566;
+            border-radius: 999px;
+            padding: 5px 12px;
+            font-size: 0.85rem;
+            font-weight: 500;
             cursor: pointer;
         }
-
-        :focus-visible {
-            outline: 2px solid #93c5fd;
-            outline-offset: 3px;
+        button, .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 10px 16px;
+            border: 1px solid transparent;
+            border-radius: 7px;
+            background: #86efac;
+            color: #10271a;
+            font: inherit;
+            font-weight: 700;
+            cursor: pointer;
+            text-decoration: none;
+            transition: background-color 180ms ease, box-shadow 180ms ease;
         }
-
-        .result-box {
-            margin-top: 24px;
-            padding: clamp(14px, 3vw, 20px);
-            background: #1e1e2f;
+        button:hover, .btn:hover { background: #a7f3c4; box-shadow: 0 0 14px rgba(134, 239, 172, 0.25); text-decoration: none; }
+        .btn-secondary {
+            background: #232336;
+            color: #bde2ff;
+            border: 1px solid #454566;
+            font-weight: 600;
+            font-size: 0.85rem;
+            padding: 6px 12px;
+        }
+        .btn-secondary:hover { background: #303049; box-shadow: none; }
+        :focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
+        .error {
+            color: #fecaca;
+            background: rgba(239, 68, 68, 0.14);
+            border: 1px solid rgba(239, 68, 68, 0.45);
+            padding: 12px 14px;
             border-radius: 8px;
-            text-align: left;
+            margin-top: 14px;
         }
-
-        .result-box h2 {
-            margin-top: 0;
+        .results-top { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+        .score-box {
+            min-width: 96px;
+            padding: 12px 16px;
+            border-radius: 10px;
+            background: #232336;
+            border: 2px solid #454566;
+            text-align: center;
         }
-
-        .target {
-            overflow-wrap: anywhere;
+        .score-val { font-size: 2rem; font-weight: 800; line-height: 1.1; }
+        .score-grade { font-size: 0.82rem; color: #b7bfd9; font-weight: 600; }
+        .grade-a { border-color: #22c55e; color: #86efac; }
+        .grade-b { border-color: #38bdf8; color: #7dd3fc; }
+        .grade-c { border-color: #eab308; color: #fde047; }
+        .grade-d { border-color: #f97316; color: #fdba74; }
+        .grade-f { border-color: #ef4444; color: #fca5a5; }
+        .meta { color: #b7bfd9; font-size: 0.92rem; margin: 4px 0 8px; overflow-wrap: anywhere; }
+        .pills { display: flex; gap: 6px; flex-wrap: wrap; }
+        .pill {
+            display: inline-block;
+            padding: 2px 9px;
+            border-radius: 999px;
+            font-size: 0.76rem;
+            font-weight: 700;
+            text-transform: uppercase;
         }
-
-        .table-wrapper {
-            overflow-x: auto;
+        .pill-critical { background: rgba(239,68,68,0.2); color: #fca5a5; }
+        .pill-high { background: rgba(249,115,22,0.2); color: #fdba74; }
+        .pill-medium { background: rgba(234,179,8,0.2); color: #fde047; }
+        .pill-low { background: rgba(56,189,248,0.2); color: #7dd3fc; }
+        .pill-info { background: rgba(148,163,184,0.2); color: #cbd5e1; }
+        .pill-pass { background: rgba(34,197,94,0.2); color: #86efac; }
+        .toolbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin: 14px 0;
         }
-
-        table {
-            width: 100%;
-            min-width: 600px;
-            border-collapse: collapse;
-        }
-
-        caption {
-            padding-bottom: 8px;
-            color: #d3daed;
-            text-align: left;
-        }
-
+        .toolbar-group { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+        .toolbar input[type="search"] { width: 220px; padding: 7px 10px; font-size: 0.88rem; }
+        .toolbar select { width: auto; padding: 7px 10px; font-size: 0.88rem; }
+        .table-wrapper { overflow-x: auto; }
+        table { width: 100%; min-width: 620px; border-collapse: collapse; }
         th, td {
-            padding: 12px;
-            border-bottom: 1px solid #45455b;
+            padding: 11px 12px;
+            border-bottom: 1px solid #3f3f59;
             text-align: left;
             vertical-align: top;
+            overflow-wrap: anywhere;
         }
-
-        thead th {
-            background: #35354e;
+        thead th { background: #35354e; }
+        tbody tr:hover > * { background: #303049; }
+        footer {
+            max-width: 960px;
+            margin: 0 auto 24px;
+            padding: 0 16px;
+            color: #9aa3be;
+            font-size: 0.84rem;
+            text-align: center;
         }
-
-        .present { color: #86efac; }
-        .missing { color: #fcd68a; }
-        .error { color: #ffb5bb; }
-        button {
-    transition: background-color 180ms ease, box-shadow 180ms ease;
-}
-
-button:hover {
-    background-color: #a7f3c4;
-    box-shadow: 0 0 14px rgba(134, 239, 172, 0.30);
-}
-
-.result-box {
-    animation: report-appear 260ms ease-out;
-}
-
-@keyframes report-appear {
-    from { opacity: 0; }
-    to { opacity: 1; }
-}
-
-tbody tr > * {
-    transition: background-color 180ms ease;
-}
-
-tbody tr:hover > * {
-    background-color: #303049;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    button, tbody tr > * {
-        transition: none;
-    }
-
-    .result-box {
-        animation: none;
-    }
-}
+        @media print {
+            .site-header, .toolbar, #scan-form, footer { display: none !important; }
+            body, .card { background: #fff; color: #000; border-color: #ccc; }
+        }
     </style>
 </head>
-
 <body>
+    <header class="site-header">
+        <div class="header-inner">
+            <a class="brand" href="{{ url_for('home') }}">🛡️ VULNEXA Scanner</a>
+            <nav class="main-nav" aria-label="Primary navigation">
+                <a href="{{ url_for('home') }}" class="active">Website Scan</a>
+                <a href="{{ url_for('software.check') }}">Software Check</a>
+                <a href="{{ url_for('zap.import_report') }}">ZAP Report</a>
+            </nav>
+        </div>
+    </header>
+
     <main class="container">
-        <h1>🛡️ VULNEXA Scanner</h1>
-        <p>
-            <a href="{{ url_for('software.check') }}">
-                Check application or software
-            </a>
-        </p>
-        <p><a href="{{ url_for('zap.import_report') }}">Import ZAP Report</a></p>
-        <p>Enter a website URL you’re authorized to check.</p>
+        <section class="card">
+            <h1>Website Security Scan</h1>
+            <p class="subtitle">Enter a website URL you’re authorized to check.</p>
 
-        <form method="post">
-            <input type="url" name="url" aria-label="Website URL"
-                   placeholder="https://example.com" value="{{ target }}" required>
-            <button type="submit">Start Scan</button>
-        </form>
+            <form method="post" id="scan-form">
+                <div class="form-row">
+                    <div class="field grow">
+                        <label for="url">Website URL</label>
+                        <input id="url" type="url" name="url" placeholder="https://example.com" value="{{ target }}" required>
+                    </div>
+                    <div class="field profile">
+                        <label for="profile">Scan Profile</label>
+                        <select id="profile" name="profile">
+                            <option value="quick" {% if profile == 'quick' %}selected{% endif %}>Quick (Headers, TLS, Cookies)</option>
+                            <option value="standard" {% if profile == 'standard' %}selected{% endif %}>Standard (+ CORS)</option>
+                            <option value="deep" {% if profile == 'deep' %}selected{% endif %}>Deep (+ Common Paths)</option>
+                        </select>
+                    </div>
+                </div>
 
-        {% if error %}
-        <p class="result-box error" role="alert">{{ error }}</p>
-        {% elif rows %}
-        <section class="result-box" aria-labelledby="scan-heading">
-            <h2 id="scan-heading">Website Scan Report</h2>
-            <p class="target"><strong>Website:</strong> {{ target }}</p>
+                <div class="checks-row" aria-label="Checks to run">
+                    {% for key, label in check_options %}
+                    <label class="check-pill">
+                        <input type="checkbox" name="checks" value="{{ key }}" {% if key in selected_checks %}checked{% endif %}>
+                        <span>{{ label }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+
+                <button type="submit" id="scan-btn">Start Scan</button>
+            </form>
+
+            {% if error %}
+            <p class="error" role="alert">{{ error }}</p>
+            {% endif %}
+        </section>
+
+        {% if report %}
+        <section class="card" aria-labelledby="scan-heading">
+            <div class="results-top">
+                <div class="score-box grade-{{ report.grade|lower }}">
+                    <div class="score-val">{{ report.score }}</div>
+                    <div class="score-grade">Grade {{ report.grade }}</div>
+                </div>
+                <div>
+                    <h2 id="scan-heading">Website Scan Report</h2>
+                    <p class="meta">
+                        <strong>Target:</strong> {{ report.final_url }} ·
+                        <strong>HTTP:</strong> {{ report.status_code }} ·
+                        <strong>Profile:</strong> {{ report.profile|title }}
+                        {% if report.tls.protocol %}
+                        · <strong>TLS:</strong> {{ report.tls.protocol }}
+                        {% if report.tls.days_left is defined %} ({{ report.tls.days_left }}d left){% endif %}
+                        {% endif %}
+                    </p>
+                    <div class="pills">
+                        <span class="pill pill-critical">Critical: {{ report.counts.Critical }}</span>
+                        <span class="pill pill-high">High: {{ report.counts.High }}</span>
+                        <span class="pill pill-medium">Medium: {{ report.counts.Medium }}</span>
+                        <span class="pill pill-low">Low: {{ report.counts.Low }}</span>
+                        <span class="pill pill-info">Info: {{ report.counts.Info }}</span>
+                        <span class="pill pill-pass">Pass: {{ report.counts.Pass }}</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="toolbar">
+                <div class="toolbar-group">
+                    <input type="search" id="finding-search" placeholder="Filter findings…">
+                    <select id="severity-filter">
+                        <option value="">All severities</option>
+                        <option value="Critical">Critical</option>
+                        <option value="High">High</option>
+                        <option value="Medium">Medium</option>
+                        <option value="Low">Low</option>
+                        <option value="Info">Info</option>
+                        <option value="Pass">Pass</option>
+                    </select>
+                </div>
+                <div class="toolbar-group">
+                    <button type="button" class="btn-secondary" id="export-json">Export JSON</button>
+                    <button type="button" class="btn-secondary" id="export-csv">Export CSV</button>
+                    <button type="button" class="btn-secondary" onclick="window.print()">Print / PDF</button>
+                </div>
+            </div>
 
             <div class="table-wrapper">
-                <table>
-                    <caption>HTTP security headers</caption>
+                <table id="findings-table">
                     <thead>
                         <tr>
-                            <th scope="col">Header</th>
-                            <th scope="col">Status</th>
-                            <th scope="col">What it does</th>
-                            <th scope="col">Recommendation</th>
+                            <th scope="col">Severity</th>
+                            <th scope="col">Category</th>
+                            <th scope="col">Finding</th>
+                            <th scope="col">Recommendation / Evidence</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {% for row in rows %}
-                        <tr>
-                            <th scope="row">{{ row.name }}</th>
+                        {% for row in report.findings %}
+                        <tr data-severity="{{ row.severity }}">
+                            <td><span class="pill pill-{{ row.severity|lower }}">{{ row.severity }}</span></td>
+                            <td>{{ row.category }}</td>
+                            <td><strong>{{ row.title }}</strong><br><span style="color:#b7bfd9;font-size:0.88rem">{{ row.description }}</span></td>
                             <td>
-                                {% if row.present %}
-                                <strong class="present">Present</strong>
-                                {% else %}
-                                <strong class="missing">Missing</strong>
-                                {% endif %}
-                            </td>
-                            <td>{{ row.description }}</td>
-                            <td>
-                                {% if row.present %}
-                                Review whether the header value suits your site.
-                                {% else %}
-                                {{ row.recommendation }}
-                                {% endif %}
+                                {{ row.remediation }}
+                                {% if row.evidence %}<br><code>{{ row.evidence }}</code>{% endif %}
                             </td>
                         </tr>
                         {% endfor %}
                     </tbody>
                 </table>
             </div>
-
-            <p>This report checks header presence. Header values require separate review.</p>
         </section>
+
+        <script id="scan-json" type="application/json">{{ report|tojson }}</script>
+        <script>
+            const reportData = JSON.parse(document.getElementById("scan-json").textContent);
+            const download = (name, mime, content) => {
+                const url = URL.createObjectURL(new Blob([content], { type: mime }));
+                const a = document.createElement("a");
+                a.href = url; a.download = name; a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+            };
+            document.getElementById("export-json").addEventListener("click", () => {
+                download("vulnexa_website_report.json", "application/json", JSON.stringify(reportData, null, 2));
+            });
+            document.getElementById("export-csv").addEventListener("click", () => {
+                const esc = (v) => '"' + String(v ?? "").replaceAll('"', '""') + '"';
+                const rows = [["Severity", "Category", "Title", "Description", "Remediation", "Evidence"]];
+                for (const f of reportData.findings) {
+                    rows.push([f.severity, f.category, f.title, f.description, f.remediation, f.evidence]);
+                }
+                download("vulnexa_website_report.csv", "text/csv", rows.map(r => r.map(esc).join(",")).join("\n"));
+            });
+            const applyFilters = () => {
+                const q = document.getElementById("finding-search").value.toLowerCase();
+                const sev = document.getElementById("severity-filter").value.toLowerCase();
+                document.querySelectorAll("#findings-table tbody tr").forEach(tr => {
+                    const okText = !q || tr.textContent.toLowerCase().includes(q);
+                    const okSev = !sev || tr.dataset.severity.toLowerCase() === sev;
+                    tr.style.display = (okText && okSev) ? "" : "none";
+                });
+            };
+            document.getElementById("finding-search").addEventListener("input", applyFilters);
+            document.getElementById("severity-filter").addEventListener("change", applyFilters);
+        </script>
         {% endif %}
     </main>
+
+    <footer>
+        Only scan websites you own or have explicit authorization to test. Scans run in memory and are not persisted on the server.
+    </footer>
+
+    <script>
+        const profileEl = document.getElementById("profile");
+        const profileDefaults = {
+            quick: ["headers", "tls", "cookies"],
+            standard: ["headers", "tls", "cookies", "cors"],
+            deep: ["headers", "tls", "cookies", "cors", "paths"],
+        };
+        profileEl.addEventListener("change", () => {
+            const set = profileDefaults[profileEl.value] || profileDefaults.standard;
+            document.querySelectorAll('input[name="checks"]').forEach(cb => { cb.checked = set.includes(cb.value); });
+        });
+        document.getElementById("scan-form").addEventListener("submit", () => {
+            const btn = document.getElementById("scan-btn");
+            btn.textContent = "Scanning…";
+            btn.disabled = true;
+        });
+    </script>
 </body>
 </html>
 """
+
+CHECK_OPTIONS = (
+    ("headers", "Security Headers & Disclosure"),
+    ("tls", "TLS / SSL Certificate"),
+    ("cookies", "Cookie Flags"),
+    ("cors", "CORS Policy"),
+    ("paths", "Common Exposed Paths"),
+)
+
+
+def _validate_host(hostname):
+    infos = socket.getaddrinfo(hostname, None)
+    for info in infos:
+        try:
+            ip_obj = ipaddress.ip_address(info[4][0])
+        except ValueError:
+            continue
+        if any(ip_obj in net for net in BLOCKED_NETWORKS):
+            raise ValueError("Scanning link-local or cloud metadata addresses is not allowed.")
+
+
+def _finding(category, severity, title, description, remediation, evidence=""):
+    return {
+        "category": category,
+        "severity": severity,
+        "title": title,
+        "description": description,
+        "remediation": remediation,
+        "evidence": evidence,
+    }
+
+
+def _check_tls(hostname, port=443):
+    findings = []
+    meta = {}
+    ctx = ssl.create_default_context()
+    try:
+        with socket.create_connection((hostname, port), timeout=REQUEST_TIMEOUT) as sock:
+            with ctx.wrap_socket(sock, server_hostname=hostname) as ssock:
+                cert = ssock.getpeercert()
+                proto = ssock.version() or "Unknown"
+                meta["protocol"] = proto
+                if proto in ("TLSv1", "TLSv1.1", "SSLv3"):
+                    findings.append(_finding("TLS/SSL", "High", f"Deprecated TLS protocol ({proto})", "Older TLS versions are vulnerable to downgrade attacks.", "Enforce TLS 1.2 or TLS 1.3.", proto))
+                else:
+                    findings.append(_finding("TLS/SSL", "Pass", f"Modern TLS protocol ({proto})", "Server negotiated a modern TLS version.", "Keep TLS settings up to date.", proto))
+
+                not_after = cert.get("notAfter") if cert else None
+                if not_after:
+                    expires = datetime.strptime(not_after, "%b %d %H:%M:%S %Y %Z").replace(tzinfo=timezone.utc)
+                    days_left = (expires - datetime.now(timezone.utc)).days
+                    meta["days_left"] = days_left
+                    if days_left < 0:
+                        findings.append(_finding("TLS/SSL", "Critical", "TLS certificate expired", f"Expired {abs(days_left)} day(s) ago.", "Renew the certificate immediately.", not_after))
+                    elif days_left <= 30:
+                        findings.append(_finding("TLS/SSL", "Medium", f"TLS certificate expires soon ({days_left}d)", "Certificate will expire within 30 days.", "Verify automated certificate renewal.", not_after))
+                    else:
+                        findings.append(_finding("TLS/SSL", "Pass", f"TLS certificate valid ({days_left}d remaining)", "Certificate is currently valid.", "No immediate action required.", not_after))
+    except ssl.SSLCertVerificationError as exc:
+        findings.append(_finding("TLS/SSL", "High", "TLS certificate verification failed", str(exc), "Install a valid certificate from a trusted CA."))
+    except OSError as exc:
+        findings.append(_finding("TLS/SSL", "Info", "TLS inspection unavailable", str(exc), "Confirm HTTPS is reachable on port 443."))
+    return findings, meta
+
+
+def _check_cookies(response, is_https):
+    raw_cookies = response.raw.headers.getlist("Set-Cookie") if hasattr(response.raw.headers, "getlist") else []
+    if not raw_cookies and response.headers.get("Set-Cookie"):
+        raw_cookies = [response.headers["Set-Cookie"]]
+    if not raw_cookies:
+        return [_finding("Cookies", "Info", "No cookies set on initial response", "No Set-Cookie headers were observed.", "Verify Secure, HttpOnly, and SameSite flags on authenticated session cookies.")]
+
+    findings = []
+    for raw in raw_cookies:
+        name = raw.split("=", 1)[0].strip()
+        lower = raw.lower()
+        missing = []
+        if is_https and "secure" not in lower:
+            missing.append("Secure")
+        if "httponly" not in lower:
+            missing.append("HttpOnly")
+        if "samesite" not in lower:
+            missing.append("SameSite")
+        if missing:
+            sev = "Medium" if "Secure" in missing else "Low"
+            findings.append(_finding("Cookies", sev, f"Cookie {name} missing {', '.join(missing)}", "Cookie lacks recommended security attributes.", f"Add {', '.join(missing)} to {name}.", raw[:160]))
+        else:
+            findings.append(_finding("Cookies", "Pass", f"Cookie {name} properly flagged", "Secure, HttpOnly, and SameSite are present.", "No action required.", raw[:160]))
+    return findings
+
+
+def _check_cors(response):
+    acao = response.headers.get("Access-Control-Allow-Origin")
+    acac = response.headers.get("Access-Control-Allow-Credentials", "").lower()
+    if acao == "*" and acac == "true":
+        return [_finding("CORS", "High", "Wildcard CORS with credentials enabled", "Server reflects * alongside Access-Control-Allow-Credentials: true.", "Restrict Access-Control-Allow-Origin to explicit trusted origins.", f"ACAO: {acao}, ACAC: {acac}")]
+    if acao == "*":
+        return [_finding("CORS", "Low", "Wildcard CORS policy (*)", "Any origin may read responses from this URL.", "Confirm this endpoint is intentionally public.", f"ACAO: {acao}")]
+    if acao:
+        return [_finding("CORS", "Info", f"CORS restricted to {acao}", "Explicit Access-Control-Allow-Origin header present.", "Verify only trusted origins are allowed.", f"ACAO: {acao}")]
+    return []
+
+
+def _check_common_paths(base_url):
+    parsed = urlparse(base_url)
+    origin = f"{parsed.scheme}://{parsed.netloc}"
+    findings = []
+    for path, severity, title, remediation in COMMON_PATHS:
+        target = urljoin(origin + "/", path.lstrip("/"))
+        try:
+            r = requests.get(target, headers={"User-Agent": USER_AGENT}, timeout=5, allow_redirects=False)
+        except requests.RequestException:
+            continue
+        if r.status_code == 200:
+            preview = r.text[:120].lower()
+            if path in ("/.env", "/.git/HEAD", "/phpinfo.php") and "<html" in preview:
+                continue
+            findings.append(_finding("Common Paths", severity, title, f"{path} returned HTTP 200.", remediation, target))
+    return findings
+
+
+def run_scan(target, profile="standard", selected_checks=None):
+    parsed = urlparse(target)
+    _validate_host(parsed.hostname)
+
+    if not selected_checks:
+        if profile == "quick":
+            selected_checks = {"headers", "tls", "cookies"}
+        elif profile == "deep":
+            selected_checks = {"headers", "tls", "cookies", "cors", "paths"}
+        else:
+            selected_checks = {"headers", "tls", "cookies", "cors"}
+
+    response = requests.get(
+        target,
+        headers={"User-Agent": USER_AGENT},
+        timeout=REQUEST_TIMEOUT,
+        allow_redirects=True,
+    )
+    final_url = response.url
+    final_parsed = urlparse(final_url)
+    is_https = final_parsed.scheme == "https"
+
+    findings = []
+    tls_meta = {}
+
+    if is_https:
+        findings.append(_finding("Transport", "Pass", "HTTPS enabled", "Site resolved over HTTPS.", "Keep HTTP-to-HTTPS redirects active.", final_url))
+    else:
+        findings.append(_finding("Transport", "High", "Website does not enforce HTTPS", "Final URL loaded over unencrypted HTTP.", "Enable HTTPS and redirect all HTTP traffic.", final_url))
+
+    if "headers" in selected_checks:
+        for name, sev, desc, rec in SECURITY_HEADERS:
+            val = response.headers.get(name)
+            if val:
+                findings.append(_finding("Security Headers", "Pass", f"{name} present", desc, "Review whether the header value is strict enough for your site.", val[:160]))
+            else:
+                findings.append(_finding("Security Headers", sev, f"{name} missing", desc, rec))
+        for hdr in ("Server", "X-Powered-By", "X-AspNet-Version"):
+            if response.headers.get(hdr):
+                findings.append(_finding("Info Disclosure", "Low", f"{hdr} header disclosed", "Exposes technology stack details.", f"Remove or obscure the {hdr} header.", f"{hdr}: {response.headers[hdr]}"))
+
+    if "tls" in selected_checks and is_https and final_parsed.hostname:
+        tls_findings, tls_meta = _check_tls(final_parsed.hostname, final_parsed.port or 443)
+        findings.extend(tls_findings)
+
+    if "cookies" in selected_checks:
+        findings.extend(_check_cookies(response, is_https))
+
+    if "cors" in selected_checks:
+        findings.extend(_check_cors(response))
+
+    if "paths" in selected_checks:
+        findings.extend(_check_common_paths(final_url))
+
+    order = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3, "Info": 4, "Pass": 5}
+    findings.sort(key=lambda item: order.get(item["severity"], 99))
+
+    counts = {"Critical": 0, "High": 0, "Medium": 0, "Low": 0, "Info": 0, "Pass": 0}
+    score = 100
+    for f in findings:
+        counts[f["severity"]] = counts.get(f["severity"], 0) + 1
+        score -= SEVERITY_PENALTY.get(f["severity"], 0)
+    score = max(0, min(100, score))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 55 else "F"
+
+    return {
+        "final_url": final_url,
+        "status_code": response.status_code,
+        "profile": profile,
+        "score": score,
+        "grade": grade,
+        "counts": counts,
+        "tls": tls_meta,
+        "findings": findings,
+    }
 
 
 @app.route("/", methods=["GET", "POST"])
 def home():
     target = ""
-    rows = []
+    profile = "standard"
+    selected_checks = {"headers", "tls", "cookies", "cors"}
+    report = None
     error = None
 
     if request.method == "POST":
         target = request.form.get("url", "").strip()
+        profile = request.form.get("profile", "standard").strip().lower()
+        form_checks = set(request.form.getlist("checks"))
+        if form_checks:
+            selected_checks = form_checks
 
         if not target.lower().startswith(("http://", "https://")):
             error = "Enter a full website URL starting with https:// or http://."
         else:
             try:
-                with requests.get(target, timeout=10, stream=True) as response:
-                    rows = [
-                        {
-                            "name": name,
-                            "present": name in response.headers,
-                            "description": description,
-                            "recommendation": recommendation,
-                        }
-                        for name, description, recommendation in SECURITY_HEADERS
-                    ]
-            except requests.RequestException:
+                report = run_scan(target, profile=profile, selected_checks=form_checks or None)
+            except ValueError as exc:
+                error = str(exc)
+            except (requests.RequestException, socket.gaierror):
                 error = "VULNEXA could not connect to that website. Check the URL and try again."
 
     return render_template_string(
         HTML_TEMPLATE,
         target=target,
-        rows=rows,
+        profile=profile,
+        selected_checks=selected_checks,
+        check_options=CHECK_OPTIONS,
+        report=report,
         error=error,
     )
 
