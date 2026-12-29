@@ -157,6 +157,15 @@ HTML_TEMPLATE = """
             border-radius: 5px;
             font-size: 0.88em;
         }
+        #cyber-bg {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+            pointer-events: none;
+        }
+        main.container, footer { position: relative; z-index: 1; }
         .site-header {
             background: rgba(7, 11, 20, 0.72);
             backdrop-filter: blur(14px);
@@ -403,6 +412,7 @@ HTML_TEMPLATE = """
     </style>
 </head>
 <body>
+    <canvas id="cyber-bg" aria-hidden="true"></canvas>
     <header class="site-header">
         <div class="header-inner">
             <a class="brand" href="{{ url_for('home') }}">🛡️ VULNEXA Scanner</a>
@@ -643,6 +653,73 @@ HTML_TEMPLATE = """
             btn.textContent = "Scanning…";
             btn.disabled = true;
         });
+        (() => {
+            const canvas = document.getElementById("cyber-bg");
+            const ctx = canvas.getContext("2d");
+            const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            const palette = {
+                cyan: { dot: "rgba(34,211,238,0.65)", line: "56,189,248", scan: "rgba(52,211,153,0.12)" },
+                matrix: { dot: "rgba(74,222,128,0.7)", line: "74,222,128", scan: "rgba(163,230,53,0.14)" },
+                synth: { dot: "rgba(232,121,249,0.68)", line: "192,132,252", scan: "rgba(244,114,182,0.14)" },
+            };
+            let W = 0, H = 0, nodes = [], scanY = 0, mouse = { x: -9999, y: -9999 };
+            const resize = () => {
+                W = canvas.width = window.innerWidth;
+                H = canvas.height = window.innerHeight;
+                const count = Math.min(60, Math.max(24, Math.floor((W * H) / 26000)));
+                nodes = Array.from({ length: count }, () => ({
+                    x: Math.random() * W, y: Math.random() * H,
+                    vx: (Math.random() - 0.5) * 0.45, vy: (Math.random() - 0.5) * 0.45,
+                    r: Math.random() * 1.8 + 1.1,
+                }));
+            };
+            window.addEventListener("resize", resize);
+            window.addEventListener("mousemove", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
+            window.addEventListener("mouseleave", () => { mouse.x = -9999; mouse.y = -9999; });
+            resize();
+            const draw = () => {
+                const theme = document.documentElement.getAttribute("data-theme") || "cyan";
+                const col = palette[theme] || palette.cyan;
+                ctx.clearRect(0, 0, W, H);
+                // Moving horizontal scanline glow
+                scanY = (scanY + 0.7) % (H + 140);
+                const grad = ctx.createLinearGradient(0, scanY - 120, 0, scanY);
+                grad.addColorStop(0, "transparent");
+                grad.addColorStop(1, col.scan);
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, scanY - 120, W, 120);
+                // Nodes and mesh links
+                for (let i = 0; i < nodes.length; i++) {
+                    const a = nodes[i];
+                    if (!reduced) {
+                        a.x += a.vx; a.y += a.vy;
+                        if (a.x < 0 || a.x > W) a.vx *= -1;
+                        if (a.y < 0 || a.y > H) a.vy *= -1;
+                    }
+                    ctx.beginPath();
+                    ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2);
+                    ctx.fillStyle = col.dot;
+                    ctx.fill();
+                    for (let j = i + 1; j < nodes.length; j++) {
+                        const b = nodes[j];
+                        const d = Math.hypot(a.x - b.x, a.y - b.y);
+                        if (d < 135) {
+                            ctx.strokeStyle = `rgba(${col.line}, ${(1 - d / 135) * 0.22})`;
+                            ctx.lineWidth = 1;
+                            ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+                        }
+                    }
+                    const dm = Math.hypot(a.x - mouse.x, a.y - mouse.y);
+                    if (dm < 170) {
+                        ctx.strokeStyle = `rgba(${col.line}, ${(1 - dm / 170) * 0.42})`;
+                        ctx.lineWidth = 1.2;
+                        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(mouse.x, mouse.y); ctx.stroke();
+                    }
+                }
+                if (!reduced) requestAnimationFrame(draw);
+            };
+            draw();
+        })();
         (() => {
             const applyTheme = (t) => {
                 document.documentElement.setAttribute("data-theme", t);
