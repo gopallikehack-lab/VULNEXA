@@ -89,14 +89,53 @@ HTML_TEMPLATE = """
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>VULNEXA Scanner</title>
     <style>
+        :root {
+            --bg: #070b14;
+            --glow-1: rgba(16, 185, 129, 0.16);
+            --glow-2: rgba(34, 211, 238, 0.16);
+            --glow-3: rgba(99, 102, 241, 0.14);
+            --accent: #67e8f9;
+            --accent-2: #34d399;
+            --accent-border: rgba(56, 189, 248, 0.28);
+            --accent-soft: rgba(34, 211, 238, 0.14);
+            --btn-grad: linear-gradient(135deg, #34d399, #22d3ee);
+            --brand-grad: linear-gradient(90deg, #6ee7b7, #22d3ee);
+            --btn-text: #052018;
+        }
+        [data-theme="matrix"] {
+            --bg: #040d08;
+            --glow-1: rgba(16, 185, 129, 0.22);
+            --glow-2: rgba(132, 204, 22, 0.14);
+            --glow-3: rgba(5, 150, 105, 0.16);
+            --accent: #4ade80;
+            --accent-2: #a3e635;
+            --accent-border: rgba(74, 222, 128, 0.3);
+            --accent-soft: rgba(74, 222, 128, 0.14);
+            --btn-grad: linear-gradient(135deg, #22c55e, #a3e635);
+            --brand-grad: linear-gradient(90deg, #4ade80, #bef264);
+            --btn-text: #041f0c;
+        }
+        [data-theme="synth"] {
+            --bg: #0d0718;
+            --glow-1: rgba(192, 132, 252, 0.22);
+            --glow-2: rgba(244, 114, 182, 0.18);
+            --glow-3: rgba(99, 102, 241, 0.18);
+            --accent: #e879f9;
+            --accent-2: #a78bfa;
+            --accent-border: rgba(232, 121, 249, 0.3);
+            --accent-soft: rgba(232, 121, 249, 0.14);
+            --btn-grad: linear-gradient(135deg, #a78bfa, #f472b6);
+            --brand-grad: linear-gradient(90deg, #c084fc, #f472b6);
+            --btn-text: #1c0524;
+        }
         * { box-sizing: border-box; }
         body {
             margin: 0;
-            background-color: #070b14;
+            background-color: var(--bg);
             background-image:
-                radial-gradient(circle at 12% 10%, rgba(16, 185, 129, 0.16), transparent 38%),
-                radial-gradient(circle at 88% 12%, rgba(34, 211, 238, 0.16), transparent 38%),
-                radial-gradient(circle at 50% 95%, rgba(99, 102, 241, 0.14), transparent 42%),
+                radial-gradient(circle at 12% 10%, var(--glow-1), transparent 38%),
+                radial-gradient(circle at 88% 12%, var(--glow-2), transparent 38%),
+                radial-gradient(circle at 50% 95%, var(--glow-3), transparent 42%),
                 linear-gradient(rgba(148, 163, 184, 0.045) 1px, transparent 1px),
                 linear-gradient(90deg, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
             background-size: auto, auto, auto, 36px 36px, 36px 36px;
@@ -106,13 +145,14 @@ HTML_TEMPLATE = """
             min-height: 100vh;
             display: flex;
             flex-direction: column;
+            transition: background-color 220ms ease;
         }
-        a { color: #67e8f9; text-decoration: none; }
+        a { color: var(--accent); text-decoration: none; }
         a:hover { text-decoration: underline; }
         code {
             background: rgba(15, 23, 42, 0.85);
             border: 1px solid rgba(148, 163, 184, 0.18);
-            color: #67e8f9;
+            color: var(--accent);
             padding: 2px 6px;
             border-radius: 5px;
             font-size: 0.88em;
@@ -121,7 +161,7 @@ HTML_TEMPLATE = """
             background: rgba(7, 11, 20, 0.72);
             backdrop-filter: blur(14px);
             -webkit-backdrop-filter: blur(14px);
-            border-bottom: 1px solid rgba(56, 189, 248, 0.18);
+            border-bottom: 1px solid var(--accent-border);
             position: sticky;
             top: 0;
             z-index: 20;
@@ -140,10 +180,11 @@ HTML_TEMPLATE = """
             font-weight: 800;
             font-size: 1.15rem;
             letter-spacing: 0.02em;
-            background: linear-gradient(90deg, #6ee7b7, #22d3ee);
+            background: var(--brand-grad);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
         }
+        .nav-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
         .main-nav { display: flex; gap: 6px; flex-wrap: wrap; }
         .main-nav a {
             padding: 7px 13px;
@@ -155,10 +196,38 @@ HTML_TEMPLATE = """
         }
         .main-nav a:hover { background: rgba(255,255,255,0.06); color: #f8fafc; text-decoration: none; }
         .main-nav a.active {
-            background: rgba(34, 211, 238, 0.14);
-            border: 1px solid rgba(34, 211, 238, 0.35);
-            color: #67e8f9;
+            background: var(--accent-soft);
+            border: 1px solid var(--accent-border);
+            color: var(--accent);
         }
+        .theme-switcher {
+            display: inline-flex; gap: 4px; padding: 3px;
+            background: rgba(15, 23, 42, 0.7);
+            border: 1px solid rgba(148, 163, 184, 0.2);
+            border-radius: 999px;
+        }
+        .theme-btn {
+            width: 20px; height: 20px; padding: 0; border-radius: 999px;
+            border: 2px solid transparent; box-shadow: none; cursor: pointer;
+        }
+        .theme-btn:hover { transform: scale(1.1); box-shadow: none; }
+        .theme-btn.active { border-color: #fff; }
+        .theme-btn[data-set-theme="cyan"] { background: linear-gradient(135deg, #34d399, #22d3ee); }
+        .theme-btn[data-set-theme="matrix"] { background: linear-gradient(135deg, #22c55e, #a3e635); }
+        .theme-btn[data-set-theme="synth"] { background: linear-gradient(135deg, #a78bfa, #f472b6); }
+        .chart-wrap {
+            display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+            background: rgba(7, 11, 20, 0.55);
+            border: 1px solid rgba(148, 163, 184, 0.14);
+            border-radius: 12px; padding: 14px 18px; margin-bottom: 14px;
+        }
+        .donut-svg { width: 112px; height: 112px; flex-shrink: 0; }
+        .donut-seg { cursor: pointer; transition: opacity 150ms ease, stroke-width 150ms ease; }
+        .donut-seg:hover { opacity: 0.85; stroke-width: 15; }
+        .chart-legend { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 0.84rem; }
+        .legend-item { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: #cbd5e1; }
+        .legend-item:hover { color: #fff; }
+        .legend-dot { width: 10px; height: 10px; border-radius: 999px; display: inline-block; }
         main.container {
             width: 100%;
             max-width: 980px;
@@ -230,13 +299,13 @@ HTML_TEMPLATE = """
             padding: 11px 20px;
             border: 0;
             border-radius: 9px;
-            background: linear-gradient(135deg, #34d399, #22d3ee);
-            color: #052018;
+            background: var(--btn-grad);
+            color: var(--btn-text);
             font: inherit;
             font-weight: 800;
             cursor: pointer;
             text-decoration: none;
-            box-shadow: 0 6px 20px rgba(34, 211, 238, 0.24);
+            box-shadow: 0 6px 20px var(--accent-soft);
             transition: transform 140ms ease, box-shadow 180ms ease, filter 180ms ease;
         }
         button:hover, .btn:hover {
@@ -337,11 +406,18 @@ HTML_TEMPLATE = """
     <header class="site-header">
         <div class="header-inner">
             <a class="brand" href="{{ url_for('home') }}">🛡️ VULNEXA Scanner</a>
-            <nav class="main-nav" aria-label="Primary navigation">
-                <a href="{{ url_for('home') }}" class="active">Website Scan</a>
-                <a href="{{ url_for('software.check') }}">Software Check</a>
-                <a href="{{ url_for('zap.import_report') }}">ZAP Report</a>
-            </nav>
+            <div class="nav-right">
+                <nav class="main-nav" aria-label="Primary navigation">
+                    <a href="{{ url_for('home') }}" class="active">Website Scan</a>
+                    <a href="{{ url_for('software.check') }}">Software Check</a>
+                    <a href="{{ url_for('zap.import_report') }}">ZAP Report</a>
+                </nav>
+                <div class="theme-switcher" role="group" aria-label="Theme switcher">
+                    <button type="button" class="theme-btn" data-set-theme="cyan" title="Cyber Cyan"></button>
+                    <button type="button" class="theme-btn" data-set-theme="matrix" title="Matrix Green"></button>
+                    <button type="button" class="theme-btn" data-set-theme="synth" title="Synthwave Purple"></button>
+                </div>
+            </div>
         </div>
     </header>
 
@@ -409,6 +485,14 @@ HTML_TEMPLATE = """
                         <span class="pill pill-info">Info: {{ report.counts.Info }}</span>
                         <span class="pill pill-pass">Pass: {{ report.counts.Pass }}</span>
                     </div>
+                </div>
+            </div>
+
+            <div class="chart-wrap" id="scan-chart-wrap">
+                <svg class="donut-svg" viewBox="0 0 120 120" id="scan-donut" aria-label="Findings severity chart"></svg>
+                <div>
+                    <div style="font-weight:700;margin-bottom:6px;font-size:0.92rem" id="scan-chart-label">Click a slice to filter findings</div>
+                    <div class="chart-legend" id="scan-legend"></div>
                 </div>
             </div>
 
@@ -490,6 +574,51 @@ HTML_TEMPLATE = """
             };
             document.getElementById("finding-search").addEventListener("input", applyFilters);
             document.getElementById("severity-filter").addEventListener("change", applyFilters);
+
+            // Interactive SVG donut chart
+            (() => {
+                const svg = document.getElementById("scan-donut");
+                const legend = document.getElementById("scan-legend");
+                const label = document.getElementById("scan-chart-label");
+                const sevColors = { Critical: "#ef4444", High: "#f97316", Medium: "#eab308", Low: "#38bdf8", Info: "#94a3b8", Pass: "#34d399" };
+                const entries = Object.entries(reportData.counts).filter(([, v]) => v > 0);
+                const total = entries.reduce((s, [, v]) => s + v, 0);
+                const r = 44, circ = 2 * Math.PI * r;
+                let offset = 0;
+                const ns = "http://www.w3.org/2000/svg";
+                const center = document.createElementNS(ns, "text");
+                center.setAttribute("x", "60"); center.setAttribute("y", "65");
+                center.setAttribute("text-anchor", "middle"); center.setAttribute("fill", "#f8fafc");
+                center.setAttribute("font-size", "20"); center.setAttribute("font-weight", "800");
+                center.textContent = total;
+                for (const [sev, val] of entries) {
+                    const len = (val / total) * circ;
+                    const c = document.createElementNS(ns, "circle");
+                    c.setAttribute("cx", "60"); c.setAttribute("cy", "60"); c.setAttribute("r", r);
+                    c.setAttribute("fill", "none"); c.setAttribute("stroke", sevColors[sev] || "#64748b");
+                    c.setAttribute("stroke-width", "12");
+                    c.setAttribute("stroke-dasharray", `${len} ${circ}`);
+                    c.setAttribute("stroke-dashoffset", -offset);
+                    c.setAttribute("transform", "rotate(-90 60 60)");
+                    c.classList.add("donut-seg");
+                    const pick = () => {
+                        const sel = document.getElementById("severity-filter");
+                        sel.value = (sel.value === sev) ? "" : sev;
+                        applyFilters();
+                    };
+                    c.addEventListener("mouseenter", () => { center.textContent = val; label.textContent = `${sev}: ${val} finding(s) — click to filter`; });
+                    c.addEventListener("mouseleave", () => { center.textContent = total; label.textContent = "Click a slice to filter findings"; });
+                    c.addEventListener("click", pick);
+                    svg.appendChild(c);
+                    const li = document.createElement("span");
+                    li.className = "legend-item";
+                    li.innerHTML = `<span class="legend-dot" style="background:${sevColors[sev]}"></span>${sev}: <strong>${val}</strong>`;
+                    li.addEventListener("click", pick);
+                    legend.appendChild(li);
+                    offset += len;
+                }
+                svg.appendChild(center);
+            })();
         </script>
         {% endif %}
     </main>
@@ -514,6 +643,15 @@ HTML_TEMPLATE = """
             btn.textContent = "Scanning…";
             btn.disabled = true;
         });
+        (() => {
+            const applyTheme = (t) => {
+                document.documentElement.setAttribute("data-theme", t);
+                localStorage.setItem("vulnexa-theme", t);
+                document.querySelectorAll(".theme-btn").forEach(b => b.classList.toggle("active", b.dataset.setTheme === t));
+            };
+            applyTheme(localStorage.getItem("vulnexa-theme") || "cyan");
+            document.querySelectorAll(".theme-btn").forEach(b => b.addEventListener("click", () => applyTheme(b.dataset.setTheme)));
+        })();
     </script>
 </body>
 </html>
