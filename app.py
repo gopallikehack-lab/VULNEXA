@@ -8,12 +8,10 @@ from flask import Flask, render_template_string, request
 import requests
 
 from software_check import software
-from zap_report import zap
 
 
 app = Flask(__name__)
 app.register_blueprint(software)
-app.register_blueprint(zap)
 
 REQUEST_TIMEOUT = 8
 USER_AGENT = "VULNEXA-Scanner/2.0 (Authorized Security Assessment)"
@@ -420,7 +418,6 @@ HTML_TEMPLATE = """
                 <nav class="main-nav" aria-label="Primary navigation">
                     <a href="{{ url_for('home') }}" class="active">Website Scan</a>
                     <a href="{{ url_for('software.check') }}">Software Check</a>
-                    <a href="{{ url_for('zap.import_report') }}">ZAP Report</a>
                 </nav>
                 <div class="theme-switcher" role="group" aria-label="Theme switcher">
                     <button type="button" class="theme-btn" data-set-theme="cyan" title="Cyber Cyan"></button>
