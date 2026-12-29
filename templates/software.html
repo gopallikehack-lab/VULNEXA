@@ -3,64 +3,206 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VULNEXA Software Check</title>
+<title>Software Check | VULNEXA Scanner</title>
 <style id="report-style">
-    .report { background: #fff; color: #263442; padding: 24px; border-radius: 8px; }
-    .report h1 { border-bottom: 3px solid #2c3e50; padding-bottom: 10px; }
+    .report { background: #fff; color: #263442; padding: 24px; border-radius: 8px; margin-top: 12px; }
+    .report h1 { border-bottom: 3px solid #2c3e50; padding-bottom: 10px; margin-top: 0; }
     .report p { line-height: 1.6; }
     .report table { width: 100%; border-collapse: collapse; text-align: left; }
     .report th, .report td { border: 1px solid #ddd; padding: 10px; overflow-wrap: anywhere; }
     .report th { background: #2c3e50; color: white; }
     .report a { color: #244e8a; }
+    .report details { border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; }
+    .report summary { cursor: pointer; }
 </style>
 <style>
-    body { background: #1e1e2f; color: white; font: 16px system-ui, sans-serif; margin: 0; }
-    main { max-width: 800px; margin: auto; padding: 24px; }
-    form { background: #2b2b40; border-radius: 8px; padding: 24px; }
-    label { display: block; margin-top: 16px; margin-bottom: 6px; }
-    input, select, textarea { box-sizing: border-box; width: 100%; padding: 8px; font: inherit; }
-    button { background: #a6edb4; color: #17321f; padding: 10px 18px; border: 0; border-radius: 5px; margin: 16px 0; font: inherit; cursor: pointer; }
-    nav a { color: #bde2ff; }
-    [role="alert"] { color: #ffb5bb; }
+    * { box-sizing: border-box; }
+    body {
+        background: #1e1e2f;
+        color: #eef0f6;
+        font: 16px/1.5 system-ui, -apple-system, sans-serif;
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+    }
+    a { color: #bde2ff; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code { background: rgba(0,0,0,0.25); padding: 2px 6px; border-radius: 5px; font-size: 0.9em; }
+    .site-header { background: #232336; border-bottom: 1px solid #3d3d5c; }
+    .header-inner {
+        max-width: 960px; margin: auto; padding: 12px 16px;
+        display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    }
+    .brand { font-weight: 700; font-size: 1.1rem; color: #fff; }
+    .main-nav { display: flex; gap: 6px; flex-wrap: wrap; }
+    .main-nav a { padding: 6px 12px; border-radius: 7px; color: #b7bfd9; font-size: 0.92rem; font-weight: 500; }
+    .main-nav a:hover { background: rgba(255,255,255,0.06); color: #fff; text-decoration: none; }
+    .main-nav a.active { background: rgba(189,226,255,0.14); color: #bde2ff; }
+    main { width: 100%; max-width: 960px; margin: 28px auto; padding: 0 16px; flex: 1; }
+    .card { background: #2b2b40; border: 1px solid #3d3d5c; border-radius: 12px; padding: clamp(18px, 4vw, 28px); margin-bottom: 20px; }
+    h1 { margin-top: 0; }
+    .subtitle { color: #b7bfd9; margin-top: -6px; }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; }
+    .grow { flex: 1 1 300px; }
+    label { display: block; margin-top: 12px; margin-bottom: 6px; font-weight: 600; font-size: 0.92rem; }
+    .label-row { display: flex; justify-content: space-between; align-items: baseline; margin-top: 12px; margin-bottom: 6px; }
+    .label-row label { margin: 0; }
+    input[type="text"], input[type="file"], select, textarea {
+        width: 100%;
+        padding: 10px 12px;
+        background: #232336;
+        color: #fff;
+        border: 1px solid #454566;
+        border-radius: 7px;
+        font: inherit;
+    }
+    textarea { resize: vertical; }
+    #inventory-help { color: #b7bfd9; font-size: 0.86rem; margin: 6px 0 14px; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+    button {
+        background: #86efac; color: #10271a; padding: 10px 18px; border: 0;
+        border-radius: 7px; font: inherit; font-weight: 700; cursor: pointer;
+    }
+    button:hover { background: #a7f3c4; }
+    .btn-secondary { background: #232336; color: #bde2ff; border: 1px solid #454566; font-weight: 600; font-size: 0.88rem; padding: 7px 12px; }
+    .btn-secondary:hover { background: #303049; }
+    .btn-link { background: none; color: #bde2ff; padding: 0; font-size: 0.85rem; font-weight: 500; }
+    .btn-link:hover { background: none; text-decoration: underline; }
+    [role="alert"] {
+        color: #fecaca; background: rgba(239,68,68,0.14);
+        border: 1px solid rgba(239,68,68,0.45); padding: 12px; border-radius: 8px;
+    }
+    footer { max-width: 960px; margin: 0 auto 24px; padding: 0 16px; color: #9aa3be; font-size: 0.84rem; text-align: center; }
 </style>
 </head>
 <body>
-<main>
-<nav><a href="{{ url_for('home') }}">Website scan</a></nav>
-<h1>Software Check</h1>
-<form method="post">
-    <label for="application">Application name (optional)</label>
-    <input id="application" name="application" value="{{ application }}" maxlength="100">
-    <label for="ecosystem">Package ecosystem</label>
-    <select id="ecosystem" name="ecosystem">
-        {% for option in ecosystems %}
-        <option {% if ecosystem == option %}selected{% endif %}>{{ option }}</option>
-        {% endfor %}
-    </select>
-    <label for="inventory">Installed package versions</label>
-    <textarea id="inventory" name="inventory" rows="7" maxlength="16000" placeholder="package==1.2.3" aria-describedby="inventory-help" required>{{ inventory }}</textarea>
-    <p id="inventory-help">Enter one package per line, using <code>package==version</code>. Package names and versions are sent to OSV to check for known advisories.</p>
-    <button type="submit">Check dependencies</button>
-</form>
+<header class="site-header">
+    <div class="header-inner">
+        <a class="brand" href="{{ url_for('home') }}">🛡️ VULNEXA Scanner</a>
+        <nav class="main-nav" aria-label="Primary navigation">
+            <a href="{{ url_for('home') }}">Website Scan</a>
+            <a href="{{ url_for('software.check') }}" class="active">Software Check</a>
+            <a href="{{ url_for('zap.import_report') }}">ZAP Report</a>
+        </nav>
+    </div>
+</header>
 
-{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<main>
+<section class="card">
+    <h1>Software Check</h1>
+    <p class="subtitle">Check installed package versions against <strong>OSV</strong> advisories or upload a manifest/lockfile.</p>
+
+    <form method="post" enctype="multipart/form-data">
+        <div class="row">
+            <div class="grow">
+                <label for="application">Application name (optional)</label>
+                <input id="application" name="application" type="text" value="{{ application }}" maxlength="100" placeholder="e.g. billing-service">
+            </div>
+            <div style="flex: 0 1 220px;">
+                <label for="ecosystem">Package ecosystem</label>
+                <select id="ecosystem" name="ecosystem">
+                    {% for option in ecosystems %}
+                    <option value="{{ option }}"
+                            data-placeholder="{{ ecosystem_hints[option].placeholder }}"
+                            data-sample="{{ ecosystem_hints[option].sample|replace('\n', '\\n') }}"
+                            {% if ecosystem == option %}selected{% endif %}>{{ option }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+
+        <div class="label-row">
+            <label for="inventory">Installed package versions</label>
+            <button type="button" class="btn-link" id="load-sample">Load sample packages</button>
+        </div>
+        <textarea id="inventory" name="inventory" rows="7" maxlength="16000" placeholder="requests==2.19.1" aria-describedby="inventory-help">{{ inventory }}</textarea>
+        <p id="inventory-help">Enter one package per line (accepts <code>pkg==1.2.3</code>, <code>pkg@1.2.3</code>, or <code>pkg 1.2.3</code>). Package names and versions are sent to <strong>api.osv.dev</strong> to check for known advisories.</p>
+
+        <label for="manifest">Or upload a manifest / lockfile (optional)</label>
+        <input id="manifest" name="manifest" type="file" accept=".txt,.json,.mod,.lock">
+
+        <div class="actions">
+            <button type="submit">Check dependencies</button>
+        </div>
+    </form>
+
+    {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+</section>
+
 {% if report %}
-<button type="button" id="download">Download HTML report</button>
-<div id="report">{% include "software_report.html" %}</div>
+<section class="card">
+    <div class="actions" style="margin-top:0">
+        <button type="button" class="btn-secondary" id="download">Download HTML report</button>
+        <button type="button" class="btn-secondary" id="export-json">Export JSON</button>
+        <button type="button" class="btn-secondary" id="export-csv">Export CSV</button>
+    </div>
+    <div id="report">{% include "software_report.html" %}</div>
+</section>
+<script id="sw-json" type="application/json">{{ report|tojson }}</script>
 <script>
+    const swData = JSON.parse(document.getElementById("sw-json").textContent);
+    const saveFile = (name, mime, content) => {
+        const url = URL.createObjectURL(new Blob([content], { type: mime }));
+        const a = document.createElement("a");
+        a.href = url; a.download = name; a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
     document.getElementById("download").addEventListener("click", () => {
         const css = document.getElementById("report-style").textContent;
-        const report = document.getElementById("report").innerHTML;
-        const html = '<!doctype html><html lang="en"><meta charset="utf-8"><title>VULNEXA Software Scan Report</title><style>' + css + '</style>' + report + '</html>';
-        const url = URL.createObjectURL(new Blob([html], {type: "text/html;charset=utf-8"}));
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = "vulnexa_software_report.html";
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        const body = document.getElementById("report").innerHTML;
+        saveFile("vulnexa_software_report.html", "text/html;charset=utf-8", '<!doctype html><html lang="en"><meta charset="utf-8"><title>VULNEXA Software Scan Report</title><style>' + css + '</style>' + body + '</html>');
+    });
+    document.getElementById("export-json").addEventListener("click", () => {
+        saveFile("vulnexa_software_report.json", "application/json", JSON.stringify(swData, null, 2));
+    });
+    document.getElementById("export-csv").addEventListener("click", () => {
+        const esc = (v) => '"' + String(v ?? "").replaceAll('"', '""') + '"';
+        const rows = [["Package", "Version", "Ecosystem", "Advisory ID", "Severity", "Fixes", "Summary"]];
+        for (const g of swData.groups) {
+            if (!g.advisories.length) {
+                rows.push([g.name, g.version, swData.ecosystem, "", "None", "", "No advisories found"]);
+            }
+            for (const a of g.advisories) {
+                rows.push([g.name, g.version, swData.ecosystem, a.id, a.severity || "", a.fixes.join("; "), a.summary]);
+            }
+        }
+        saveFile("vulnexa_software_report.csv", "text/csv", rows.map(r => r.map(esc).join(",")).join("\n"));
     });
 </script>
 {% endif %}
 </main>
+
+<footer>
+    Package names and versions are queried directly against OSV (<code>api.osv.dev</code>).
+</footer>
+
+<script>
+    const eco = document.getElementById("ecosystem");
+    const inv = document.getElementById("inventory");
+    const syncHint = () => {
+        const opt = eco.options[eco.selectedIndex];
+        if (opt && opt.dataset.placeholder) inv.placeholder = opt.dataset.placeholder;
+    };
+    eco.addEventListener("change", syncHint);
+    syncHint();
+    document.getElementById("load-sample").addEventListener("click", () => {
+        const opt = eco.options[eco.selectedIndex];
+        if (opt && opt.dataset.sample) inv.value = opt.dataset.sample.replace(/\\n/g, "\n");
+    });
+    document.getElementById("manifest").addEventListener("change", async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const fd = new FormData();
+        fd.append("manifest", file);
+        try {
+            const res = await fetch("/software/parse-manifest", { method: "POST", body: fd });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data.ecosystem) eco.value = data.ecosystem;
+            if (data.inventory) inv.value = data.inventory;
+        } catch (_err) {}
+    });
+</script>
 </body>
 </html>
